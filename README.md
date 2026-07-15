@@ -81,7 +81,7 @@ Optional:
 | **Security** | 🔧 Planned | Authentication and authorization |
 
 ### Performance Characteristics
-- **Throughput**: 100K+ ops/sec (single-threaded)
+- **Throughput**: ~81K GET ops/sec, ~68K SET ops/sec (single-threaded)
 - **Latency**: Sub-millisecond response times
 - **Concurrency**: Non-blocking I/O with thousands of connections
 - **Memory**: Efficient data structures with minimal overhead
@@ -170,7 +170,7 @@ redis-benchmark -h 127.0.0.1 -p 6379 -n 10000 -c 50
 ### Skills Demonstrated
 - **Advanced Java**: Modern Java 24 features, NIO programming, concurrent collections
 - **System Design**: Distributed systems, replication, persistence
-- **Performance**: 100K+ ops/sec with optimized algorithms
+- **Performance**: ~81K GET / ~68K SET ops/sec with optimized algorithms
 - **Testing**: 85%+ test coverage with comprehensive integration tests
 - **Documentation**: Technical writing and user experience design
 
