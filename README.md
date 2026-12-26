@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(max-width: 767px)" srcset="docs/assets/banner-phone.svg"><img src="docs/assets/banner.svg" width="100%" alt="Axiom: A Redis-compatible server on a single event loop. Java 24, NIO, RESP, no framework."></picture></p>
 
-Axiom is an in-memory data store that speaks the Redis protocol, written from scratch in about 15,000 lines of Java. Point `redis-cli` or `redis-benchmark` at it and they work. I built it to understand what Redis does between reading a socket and answering it: framing, dispatch, data structures, blocking clients, transactions and replication.
+Axiom is an in-memory data store that speaks the Redis protocol, written in about 15,000 lines of Java. Point `redis-cli` or `redis-benchmark` at it and they work. I built it to understand what Redis does between reading a socket and answering it: framing, dispatch, data structures, blocking clients, transactions and replication.
 
 It started as the [CodeCrafters](https://codecrafters.io/challenges/redis) Redis challenge. I wanted to do it completely on my own, so after a while I left the challenge behind and built the rest without it.
 
