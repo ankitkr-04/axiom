@@ -1,213 +1,176 @@
-# Mini Redis Server
+<p align="center"><img src="docs/assets/banner.svg" width="100%" alt="Axiom: a Redis-compatible server on a single event loop. Java 24, NIO, RESP, no framework."></p>
 
-A Redis-compatible server implementation in Java demonstrating advanced data structures, system design, and distributed systems concepts. Built for learning Redis internals and exploring high-performance server architecture.
+Axiom is an in-memory data store that speaks the Redis protocol, written from scratch in about 15,000 lines of Java. Point `redis-cli` or `redis-benchmark` at it and they work. I built it to understand what Redis does between reading a socket and answering it: framing, dispatch, data structures, blocking clients, transactions and replication.
 
-## 🎯 Project Goals
+**On a laptop, with 50 clients:** 81,301 `GET`/s and 68,027 `SET`/s, with 99% of requests answered within 2.1 ms and 3.1 ms.
 
-This project showcases:
-- **Data Structures & Algorithms**: Custom QuickList, SkipList, and Redis data structure implementations
-- **System Design**: High-performance, concurrent server architecture
-- **Network Programming**: Non-blocking I/O and protocol implementation
-- **Distributed Systems**: Master-replica replication and consistency
-- **Software Engineering**: Clean code, comprehensive testing, and documentation
+[How it works](#how-it-works) · [Commands](#commands) · [Benchmark](#benchmark) · [Run it](#run-it) · [Limits](#limits) · [Docs](#docs)
 
-## 🚀 Quick Start
+## Highlights
 
-```bash
-# One-command setup
-git clone <repository> && cd mini-redis-clean
-./run.sh start
+- **One thread, no command locks between clients.** A single NIO selector accepts connections, reads requests and runs commands, so two commands never interleave.
+- **44 commands** across strings, lists, sorted sets, streams, geo, pub/sub, transactions and replication.
+- **Blocking reads without blocking the server.** `BLPOP` and `XREAD BLOCK` park the client, and the write that adds data wakes the one that waited longest.
+- **Optimistic transactions.** `WATCH` marks keys, and `EXEC` returns null if any of them changed.
+- **Replication over the real handshake.** Replicas connect with `PING`, `REPLCONF` and `PSYNC`, then receive writes as a stream. `WAIT` blocks until enough replicas confirm.
+- **Observable.** Prometheus metrics, health and server info over HTTP.
 
-# Interactive demo
-./run.sh interactive
+## How it works
 
-# Test with Redis CLI
-redis-cli -p 6379 SET demo "Hello Redis!"
-redis-cli -p 6379 GET demo
+```mermaid
+flowchart LR
+    C["Clients<br/>redis-cli"] -->|RESP| S["NIO selector<br/>one thread"]
+    S --> P[ProtocolParser]
+    P --> D[CommandDispatcher]
+    D -->|inside MULTI| Q["Transaction queue"]
+    Q -->|EXEC| X[Command]
+    D --> X
+    X --> ST[("StorageService<br/>typed repositories")]
+    ST -->|key changed| E["Wake blocked clients<br/>invalidate WATCH"]
+    X --> A["Append-only file"]
+    X --> R["Replica stream"]
+    X -->|response| S
 ```
 
-## 📋 Requirements
+1. **Read.** The selector reports a readable socket, and its bytes go into that connection's buffer.
+2. **Parse.** `ProtocolParser` turns a RESP array into command arguments.
+3. **Dispatch.** `CommandDispatcher` looks the name up in a registry and validates the arguments. It then checks whether the client is in pub/sub mode or inside `MULTI`.
+4. **Execute.** Each command is its own class. It works on `StorageService`, which sends the call to the repository for that type.
+5. **Spread.** A changed key wakes blocked clients and invalidates transactions that watched it. Writes are also appended to the log if that is on.
 
-- **Java 24+** (Latest OpenJDK recommended)
-- **Maven 3.6+** (automatically handled by run.sh)
-- **Linux/macOS/Windows** (WSL for Windows)
+### Data structures
 
-Optional:
-- `redis-cli` for command-line interaction
-- `curl` for monitoring endpoints
-
-## 🛠️ Essential Commands
-
-| Command | Description | Example |
-|---------|-------------|---------|
-| `./run.sh start` | Start Redis server | `./run.sh start --port 6379` |
-| `./run.sh cluster` | Start full cluster | `./run.sh cluster` |
-| `./run.sh status` | Check all servers | `./run.sh status` |
-| `./run.sh test` | Run test suite | `./run.sh test` |
-| `./run.sh benchmark` | Performance test | `./run.sh benchmark` |
-| `./run.sh interactive` | Interactive mode | `./run.sh interactive` |
-
-**📋 Full Command Reference:** See [Run Tool Guide](docs/run-tool-guide.md)
-
-## 📊 Supported Redis Commands (29+)
-
-### Core Data Types
-- **🔤 Strings**: `GET`, `SET`, `INCR`, `DECR`
-- **📝 Lists**: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`, `BLPOP`, `BRPOP`
-- **🎯 Sorted Sets**: `ZADD`, `ZRANGE`, `ZRANK`, `ZSCORE`, `ZCARD`, `ZREM`
-- **🌊 Streams**: `XADD`, `XRANGE`, `XREAD`
-- **🗺️ Geospatial**: `GEOADD`, `GEODIST`, `GEOPOS`, `GEOSEARCH`
-
-### Advanced Features
-- **📡 Pub/Sub**: `PUBLISH`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PSUBSCRIBE`, `PUNSUBSCRIBE`
-- **🔒 Transactions**: `MULTI`, `EXEC`, `DISCARD`, `WATCH`, `UNWATCH`
-- **🔄 Replication**: `PSYNC`, `REPLCONF`, `WAIT`
-- **⚙️ Server**: `PING`, `ECHO`, `TYPE`, `KEYS`, `INFO`, `CONFIG`
-
-**📝 Complete Command Reference:** [Commands Documentation](docs/commands.md)
-
-## 🏗️ Architecture & Features
-
-### Core Features
-| Feature | Status | Description |
-|---------|--------|-------------|
-| **Redis Protocol** | ✅ Complete | Full RESP compatibility |
-| **Data Structures** | ✅ Complete | Strings, Lists, Streams, Sorted Sets |
-| **Persistence** | ✅ Complete | AOF and RDB snapshot support |
-| **Replication** | ✅ Complete | Master-replica with auto-sync |
-| **Pub/Sub** | ✅ Complete | Channel and pattern messaging |
-| **Transactions** | ✅ Complete | MULTI/EXEC with WATCH support |
-| **Monitoring** | ✅ Complete | Metrics, health checks, HTTP API |
-| **Security** | 🔧 Planned | Authentication and authorization |
-
-### Performance Characteristics
-- **Throughput**: ~81K GET ops/sec, ~68K SET ops/sec (single-threaded)
-- **Latency**: Sub-millisecond response times
-- **Concurrency**: Non-blocking I/O with thousands of connections
-- **Memory**: Efficient data structures with minimal overhead
-
-## 💡 Usage Examples
-
-### Data Persistence
-```bash
-./run.sh start --appendonly
-redis-cli SET user:1 "John Doe"
-./run.sh restart
-redis-cli GET user:1  # Data persisted: "John Doe"
-```
-
-### Master-Replica Replication
-```bash
-./run.sh cluster
-redis-cli -p 6379 SET key "value"
-redis-cli -p 6380 GET key  # Returns: "value"
-```
-
-### Pub/Sub Messaging
-```bash
-# Terminal 1
-redis-cli SUBSCRIBE news
-
-# Terminal 2
-redis-cli PUBLISH news "Breaking news!"
-```
+| Type | Backed by | Why |
+|---|---|---|
+| List | `QuickList`: linked nodes of 64 slots, filled from the middle | Pushing and popping at both ends without shifting elements |
+| Sorted set | `QuickZSet`: a score-ordered skip list plus a member-to-score map | Ordered ranges, and direct lookup of one member's score |
+| Geo | The sorted set, with longitude and latitude interleaved into the score | Radius search reuses ordered ranges |
+| Stream | Entries ordered by `time-sequence` ID | Range reads, and "everything after this ID" |
 
 ### Transactions
-```bash
-redis-cli MULTI
-redis-cli SET account:a 100
-redis-cli SET account:b 50
-redis-cli EXEC
+
+`TransactionManager` keeps an index from each watched key to the clients watching it. When a key changes, only those clients are marked invalid, so `EXEC` does not need to compare versions.
+
+### Replication
+
+```mermaid
+sequenceDiagram
+    participant R as Replica
+    participant P as Primary
+    R->>P: PING
+    R->>P: REPLCONF listening-port, capa
+    R->>P: PSYNC ? -1
+    P-->>R: FULLRESYNC id offset, then an RDB payload
+    loop every replicated write
+        P-->>R: command
+    end
+    P->>R: REPLCONF GETACK
+    R-->>P: REPLCONF ACK offset
 ```
 
-### Geospatial Operations
-```bash
-# Add locations to a geospatial set
-redis-cli GEOADD cities 13.361389 38.115556 Palermo 15.087269 37.502669 Catania
+The primary tracks an offset for each replica, which is how `WAIT` knows how many have caught up. [Limits](#limits) lists what is not replicated yet.
 
-# Calculate distance between cities
-redis-cli GEODIST cities Palermo Catania km
-# Returns: "166.227564"
+## Commands
 
-# Find cities within radius
-redis-cli GEOSEARCH cities FROMMEMBER Palermo BYRADIUS 200 km
-# Returns: 1) "Catania"  2) "Palermo"
+| Area | Commands |
+|---|---|
+| Strings | `GET`, `SET` (with `PX`), `INCR`, `DECR` |
+| Lists | `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`, `BLPOP` |
+| Sorted sets | `ZADD`, `ZRANGE`, `ZRANK`, `ZSCORE`, `ZCARD`, `ZREM` |
+| Streams | `XADD`, `XRANGE`, `XREAD` (with `BLOCK`) |
+| Geo | `GEOADD`, `GEODIST`, `GEOPOS`, `GEOSEARCH` |
+| Pub/Sub | `PUBLISH`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PSUBSCRIBE`, `PUNSUBSCRIBE` |
+| Transactions | `MULTI`, `EXEC`, `DISCARD`, `WATCH`, `UNWATCH` |
+| Replication | `PSYNC`, `REPLCONF`, `WAIT` |
+| Server | `PING`, `ECHO`, `TYPE`, `KEYS`, `INFO`, `CONFIG`, `FLUSHALL` |
 
-# Get coordinates of cities
-redis-cli GEOPOS cities Palermo Catania
+Syntax and return values: [command reference](docs/commands.md).
+
+## Benchmark
+
+`redis-benchmark` on localhost, 50 clients, 10,000 requests per command, 3-byte values. Raw data: [benchmark.json](benchmark.json).
+
+| Command | Requests/s | p50 | p99 |
+|---|---|---|---|
+| `RPOP` | 93,458 | 0.27 ms | 0.81 ms |
+| `PING` | 86,957 | 0.28 ms | 0.70 ms |
+| `GET` | 81,301 | 0.28 ms | 2.10 ms |
+| `LPOP` | 79,365 | 0.29 ms | 0.70 ms |
+| `RPUSH` | 70,423 | 0.33 ms | 1.81 ms |
+| `ZADD` | 68,493 | 0.42 ms | 3.10 ms |
+| `SET` | 68,027 | 0.42 ms | 3.10 ms |
+| `INCR` | 66,667 | 0.41 ms | 2.10 ms |
+| `LPUSH` | 51,813 | 0.50 ms | 3.10 ms |
+| `LRANGE` | 11,765 | 2.57 ms | 14.10 ms |
+
+It is a short run with client and server sharing one machine, so read it as a comparison between commands rather than a capacity figure. `LRANGE` is slowest because it writes many elements per reply.
+
+## Run it
+
+Needs JDK 24 or newer and Maven. `redis-cli` is optional.
+
+```sh
+git clone https://github.com/ankitkr-04/axiom.git
+cd axiom
+./run.sh start
 ```
 
-## 📊 Monitoring
+The server listens on `127.0.0.1:6379`.
 
-### HTTP Endpoints
-- **Health**: `http://localhost:8080/health`
-- **Metrics**: `http://localhost:8080/metrics` (Prometheus format)
-- **Info**: `http://localhost:8080/info`
-
-### Key Metrics
-- Server: Uptime, connections, memory usage
-- Commands: Execution count, latency, errors
-- Replication: Offset, lag, connected replicas
-- Pub/Sub: Active channels, subscribers, messages
-
-## 🧪 Testing & Development
-
-### Testing
-```bash
-./run.sh test           # Run test suite
-redis-benchmark -h 127.0.0.1 -p 6379 -n 10000 -c 50
+```sh
+redis-cli SET city Bhopal
+redis-cli GEOADD places 77.4126 23.2599 Bhopal 75.8577 22.7196 Indore
+redis-cli GEODIST places Bhopal Indore km
 ```
 
-### Development
-```bash
-./run.sh dev --debug   # Development mode
-./run.sh clean         # Clean build artifacts
-./run.sh logs 6379     # View server logs
+Try a blocking read. Run the first line in one terminal and the second in another:
+
+```sh
+redis-cli BLPOP jobs 0
+redis-cli RPUSH jobs "send email"
 ```
 
-## 🏆 Technical Achievements
+| Task | Command |
+|---|---|
+| One primary and two replicas (6379 to 6381) | `./run.sh cluster` |
+| Append-only file | `./run.sh start 6379 --appendonly true --dir ./data` |
+| Metrics at `localhost:8080/metrics` | `./run.sh start 6379 --http-enabled true` |
+| Repeat the benchmark | `./benchmark.sh` |
+| Status, logs, stop | `./run.sh status`, `./run.sh logs 6379`, `./run.sh stop-all` |
 
-### Skills Demonstrated
-- **Advanced Java**: Modern Java 24 features, NIO programming, concurrent collections
-- **System Design**: Distributed systems, replication, persistence
-- **Performance**: ~81K GET / ~68K SET ops/sec with optimized algorithms
-- **Testing**: 85%+ test coverage with comprehensive integration tests
-- **Documentation**: Technical writing and user experience design
+All options: [run guide](docs/run-tool-guide.md).
 
-### Architecture Highlights
-- **Modular Design**: Clean separation across 10+ major components
-- **High Performance**: NIO-based event loops, zero-copy operations
-- **Production Ready**: Logging, metrics, health monitoring, graceful shutdown
+## Project layout
 
-## 📚 Documentation
-
-- **[🛠️ Run Tool Guide](docs/run-tool-guide.md)** - Comprehensive management tool reference
-- **[🏗️ Architecture Guide](docs/architecture.md)** - System design and components
-- **[📝 Commands Reference](docs/commands.md)** - Complete Redis command documentation
-
-## 🔧 Troubleshooting
-
-### Common Issues
-```bash
-# Port conflicts
-./run.sh status && ./run.sh stop-all
-
-# Build issues
-./run.sh clean && java -version
-
-# Check logs
-./run.sh logs 6379
+```
+src/main/java
+├── server/        event loop, connections, HTTP endpoints
+├── protocol/      RESP parser, dispatcher, response builder
+├── commands/      one class per command, grouped by type
+├── storage/       repositories, expiry, append-only file, RDB
+├── collections/   QuickList, QuickZSet
+├── replication/   primary and replica sides of PSYNC
+├── transaction/   MULTI, EXEC and WATCH
+├── blocking/      parked clients and their timeouts
+├── pubsub/        channels and patterns
+└── metrics/       Micrometer counters
 ```
 
-## 📄 License
+To add a command, extend `ReadCommand` or `WriteCommand` and register it in `CommandFactory`.
 
-This project is open source under the [MIT License](LICENSE).
+## Limits
 
-**🎯 Purpose**: Personal learning project exploring Redis internals, data structures, and distributed systems while strengthening Java programming skills.
+This is a learning project, not a replacement for Redis. What it does not do:
 
----
+- **Replicas start empty.** The full-sync payload is an empty RDB, so a replica only gets writes made after it connects.
+- **Not every write is replicated.** `SET`, `INCR`, `DECR`, `LPUSH`, `RPUSH` and `XADD` are.
+- **The append-only file restores strings, lists and sorted sets.** `DECR`, geo and stream writes are logged but skipped on restart.
+- **RDB files hold strings and lists only**, and stopping the process with a signal does not write one.
+- **A request must fit one 1 KB read**, and pipelined commands after the first are dropped.
+- No automated tests, hashes, sets, `DEL`, `EXPIRE`, eviction, password check or TLS.
 
-**🚀 Ready to explore?**
-- **Quick Start**: `./run.sh interactive` for guided setup
-- **Deep Dive**: Check [documentation](docs/) for architecture details
-- **Experiment**: Clone, run, and explore the codebase!
+**Next:** tests for the parser and transactions, growing read buffers with pipelining, then a real snapshot in the full sync.
+
+## Docs
+
+[Architecture](docs/architecture.md) · [Command reference](docs/commands.md) · [Run guide](docs/run-tool-guide.md)
